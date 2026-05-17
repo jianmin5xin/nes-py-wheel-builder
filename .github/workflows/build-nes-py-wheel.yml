@@ -85,6 +85,6 @@ jobs:
       - name: Upload wheel artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nes-py-8.2.1-cp39-win-amd64-wheel
+          name: nes-py-8.2.1-cp311-win-amd64-wheel
           path: wheelhouse/*.whl
           if-no-files-found: error
