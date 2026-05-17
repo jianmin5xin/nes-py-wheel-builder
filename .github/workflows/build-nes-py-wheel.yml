@@ -1,0 +1,90 @@
+name: build nes-py Windows wheel
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build nes-py 8.2.1 wheel for Windows Python 3.9
+    runs-on: windows-2022
+
+    steps:
+      - name: Set up Python 3.9 x64
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"
+          architecture: "x64"
+
+      - name: Download nes-py source distribution from PyPI
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -m pip install --upgrade pip setuptools wheel
+          New-Item -ItemType Directory -Force srcdist | Out-Null
+          python -m pip download nes-py==8.2.1 --no-binary=:all: --no-deps -d srcdist
+          Get-ChildItem srcdist
+
+      - name: Extract and patch setup.py for MSVC
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $sdist = Get-ChildItem srcdist -Filter "nes_py-8.2.1.tar.gz" | Select-Object -First 1
+          if (-not $sdist) {
+            $sdist = Get-ChildItem srcdist -Filter "*.tar.gz" | Select-Object -First 1
+          }
+          if (-not $sdist) {
+            throw "Could not find nes-py source tar.gz in srcdist"
+          }
+
+          tar -xzf $sdist.FullName
+
+          $srcDir = Get-ChildItem -Directory | Where-Object {
+            Test-Path (Join-Path $_.FullName "setup.py")
+          } | Select-Object -First 1
+
+          if (-not $srcDir) {
+            throw "Could not find extracted source directory containing setup.py"
+          }
+
+          Set-Location $srcDir.FullName
+
+          $path = "setup.py"
+          $text = Get-Content $path -Raw
+
+          $text = $text -replace "os\.environ\['CC'\]\s*=\s*'g\+\+'\s*", ""
+          $text = $text -replace "os\.environ\['CCX'\]\s*=\s*'g\+\+'\s*", ""
+
+          $text = $text -replace "EXTRA_COMPILE_ARGS\s*=\s*\['-std=c\+\+1y',\s*'-pipe',\s*'-O3'\]", "EXTRA_COMPILE_ARGS = ['/std:c++14', '/O2']"
+
+          Set-Content $path $text
+
+          Write-Host "===== patched setup.py compile settings ====="
+          Select-String -Path setup.py -Pattern "CC|CCX|EXTRA_COMPILE_ARGS|Extension" -Context 0,2
+
+      - name: Build wheel
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          $srcDir = Get-ChildItem -Directory | Where-Object {
+            Test-Path (Join-Path $_.FullName "setup.py")
+          } | Select-Object -First 1
+
+          if (-not $srcDir) {
+            throw "Could not find source directory containing setup.py"
+          }
+
+          Set-Location $srcDir.FullName
+          New-Item -ItemType Directory -Force ..\wheelhouse | Out-Null
+          python -m pip wheel . -w ..\wheelhouse --no-deps
+          Get-ChildItem ..\wheelhouse
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nes-py-8.2.1-cp39-win-amd64-wheel
+          path: wheelhouse/*.whl
+          if-no-files-found: error
